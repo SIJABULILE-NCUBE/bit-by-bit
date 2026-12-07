@@ -4,10 +4,12 @@
 
 **Bit by Bit helps small South African shops run lay-bys digitally, so customers can pay off goods in instalments with no interest and no debt, and shop owners always know who has paid what.**
 
+## **👉 [Try the live app](https://bit-by-bit-xpql.vercel.app)**
+
 | | |
 |---|---|
 | 🌐 Live app | [bit-by-bit-xpql.vercel.app](https://bit-by-bit-xpql.vercel.app) |
-| ⚙️ API | [bit-by-bit-api.onrender.com/api/health](https://bit-by-bit-api.onrender.com/api/health) (free plan: the first request can take up to a minute while it wakes up) |
+| ⚙️ API health check (for developers) | [bit-by-bit-api.onrender.com/api/health](https://bit-by-bit-api.onrender.com/api/health) (free plan: the first request can take up to a minute while it wakes up) |
 | 🎨 Stitch designs | [View designs](https://stitch.google.com/projects/10601282457004177971) |
 
 **Demo videos (Loom)**
