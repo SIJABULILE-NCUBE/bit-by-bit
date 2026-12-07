@@ -94,6 +94,111 @@ Permissions are enforced twice on the backend: Express middleware checks the rol
 | PATCH | `/api/payments/:id` | owner: confirm or reject |
 | GET | `/api/dashboard` | owner: totals, high-risk count, needs attention |
 
+## 🗄️ Data model and security
+All tables live in the `public` schema in Supabase Postgres. The full SQL is in [the first migration](./supabase/migrations/20261123000000_init.sql). Money is stored as `numeric(12, 2)` in rands.
+
+```mermaid
+erDiagram
+    AUTH_USERS ||--|| PROFILES : "has"
+    PROFILES ||--o{ SHOPS : "owns"
+    SHOPS ||--o{ LAYBYS : "runs"
+    PROFILES ||--o{ LAYBYS : "pays off (customer)"
+    LAYBYS ||--o{ INSTALMENTS : "schedule"
+    LAYBYS ||--o{ PAYMENTS : "receives"
+    PROFILES ||--o{ PAYMENTS : "created by"
+```
+
+**profiles**: one row per user, made by a trigger when someone signs up
+| Column | Notes |
+|---|---|
+| `id` | primary key, same id as `auth.users` (deleted with the user) |
+| `email`, `full_name`, `phone` | contact details |
+| `role` | `customer` or `owner` |
+
+**shops**: every shop owner gets one when they sign up
+| Column | Notes |
+|---|---|
+| `id` | primary key |
+| `owner_id` | → `profiles.id` |
+| `name`, `area` | shown to customers |
+
+**laybys**: one item a customer is paying off at one shop
+| Column | Notes |
+|---|---|
+| `id` | primary key |
+| `shop_id` | → `shops.id` |
+| `customer_id` | → `profiles.id` |
+| `item_name`, `item_photo_path` | what is being bought |
+| `price`, `deposit` | price above 0, deposit between 10% and 100% of the price |
+| `term_months` | 1 to 6 |
+| `status` | `active`, `completed` (paid up), `collected` or `cancelled` |
+| `cancel_reason` | filled in when the owner cancels |
+
+**instalments**: the payment schedule, one row per month
+| Column | Notes |
+|---|---|
+| `id` | primary key |
+| `layby_id` | → `laybys.id` |
+| `seq` | 1, 2, 3... (unique per lay-by) |
+| `due_date`, `amount` | when and how much |
+
+**payments**: every payment, with its proof and review status
+| Column | Notes |
+|---|---|
+| `id` | primary key |
+| `layby_id` | → `laybys.id` |
+| `amount` | above 0 |
+| `method` | `deposit`, `cash` or `eft` |
+| `status` | `pending`, `confirmed` or `rejected` (only confirmed counts) |
+| `proof_path` | file in the `proofs` bucket, `<layby_id>/<file>` |
+| `reject_reason`, `reviewed_at` | filled in when the owner reviews it |
+| `created_by` | → `profiles.id` (who recorded it) |
+
+Deleting a user, shop or lay-by also deletes everything that hangs off it (`on delete cascade`).
+
+### Row Level Security rules
+RLS is switched on for every table, so nobody sees a row unless a policy allows it. Every policy checks the logged-in user's id, so anonymous (logged out) users can read nothing. The Express API uses the service role key, which skips RLS, so these rules are a second line of defence behind the API's own checks.
+
+- **profiles**
+  - You can read and update your own profile, but only your name and phone. Your role and email can't be changed.
+  - A shop owner can read the profiles of customers who have a lay-by at their shop.
+  - Nobody can insert profiles directly: the sign-up trigger does it.
+- **shops**
+  - An owner can read and update their own shop.
+  - A customer can read the shops where they have a lay-by.
+  - Nobody can insert shops directly: the sign-up trigger does it.
+- **laybys**
+  - A customer can read their own lay-bys. They can't create, change or delete any.
+  - An owner can read, create and update lay-bys at their own shop.
+  - Updates can only touch `item_name`, `item_photo_path`, `status` and `cancel_reason`. The price, deposit, term and customer can never be changed.
+- **instalments**
+  - Anyone who can see the lay-by (its customer or its shop owner) can read its schedule.
+  - Only the server creates instalments.
+- **payments**
+  - Anyone who can see the lay-by can read its payments.
+  - A customer can only add a **pending EFT** payment to their **own** lay-by, recorded as themselves.
+  - An owner can add **cash** or **deposit** payments to lay-bys at their own shop.
+  - Only the shop owner can update (confirm or reject) a payment, and only `status`, `reject_reason` and `reviewed_at`. The amount and method can never be changed. Customers can't update payments at all.
+
+### Helper functions
+The policies use small `security definer` functions so they don't loop into each other:
+
+| Function | Returns true when... |
+|---|---|
+| `owns_shop(shop)` | the logged-in user owns that shop |
+| `can_see_layby(lay)` | the logged-in user is the lay-by's customer or its shop owner |
+| `has_layby_at_shop(shop)` | the logged-in customer has a lay-by at that shop |
+| `is_layby_customer(lay)` | the logged-in user is the lay-by's customer |
+| `folder_layby_id(name)` | turns a file path like `<layby_id>/slip.jpg` into the lay-by id (or null if the folder isn't a valid id) |
+| `handle_new_user()` | trigger on sign-up: creates the profile, and the shop for owners |
+
+### The `proofs` storage bucket
+- **Private** (no public links), max **5 MB**, only JPEG, PNG, WebP and PDF.
+- Files are saved as `<layby_id>/<file name>`.
+- **Upload:** only the lay-by's customer can upload into that lay-by's folder.
+- **Read:** only the lay-by's customer and its shop owner can read files in that folder. Everyone else, including other customers, other shops and anonymous users, sees nothing.
+- Nobody can change or delete a proof file once it's uploaded.
+
 ## 💻 Run it locally
 ```bash
 git clone https://github.com/SIJABULILE-NCUBE/bit-by-bit.git
