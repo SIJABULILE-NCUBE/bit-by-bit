@@ -74,3 +74,25 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  database:
+    name: Database (RLS tests)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Set up the Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: 3.5.0
+
+      # starts a throwaway local Supabase (Postgres, Auth, Storage) and runs my migration
+      # I skip the services the tests don't need so it starts faster
+      - name: Start Supabase
+        run: supabase start -x studio,imgproxy,inbucket,mailpit,edge-runtime,logflare,vector,supavisor,realtime,postgres-meta
+
+      # the pgTAP tests in supabase/tests/database
+      - name: Run the database tests
+        run: supabase test db
