@@ -61,8 +61,8 @@ Taken from the **live site** with the test logins (`cd e2e && npm run screenshot
 - **Frontend:** React, TypeScript, Vite, Tailwind CSS
 - **Backend:** Node.js, Express, TypeScript
 - **Database and auth:** Supabase (Postgres, Auth, Storage, Row Level Security)
-- **Testing:** Vitest, React Testing Library, Supertest, Playwright (end-to-end)
-- **CI:** GitHub Actions (lint, typecheck, test and build on every PR)
+- **Testing:** Vitest, React Testing Library, Supertest, Playwright (end-to-end), pgTAP (database)
+- **CI:** GitHub Actions (lint, typecheck, test and build on every PR, plus database tests against a local Supabase)
 - **Hosting:** Vercel (frontend), Render (backend), Supabase (database)
 
 ## 🏗️ Architecture
@@ -223,6 +223,10 @@ npm run dev
 cd server && npm test   # API, permissions, lay-by maths, payments, dashboard, risk score
 cd client && npm test   # pages, forms, money formatting, WhatsApp message
 
+# database tests: prove the Row Level Security rules with pgTAP (needs Docker)
+npx supabase start
+npx supabase test db
+
 # end-to-end: a real browser, the owner creates a lay-by and the customer sees it
 cd e2e
 npm install
@@ -230,7 +234,9 @@ npx playwright install chromium
 npx playwright test                                                    # starts the API and app locally
 E2E_BASE_URL=https://bit-by-bit-xpql.vercel.app npx playwright test    # or test the live site
 ```
-CI (GitHub Actions) runs lint, typecheck, unit tests and the build for the client and the server on every PR. The end-to-end test makes (and then deletes) real data, so for now I run it by hand rather than in CI (see the known issues).
+CI (GitHub Actions) runs lint, typecheck, unit tests and the build for the client and the server on every PR.
+
+**Database tests:** [rls.test.sql](./supabase/tests/database/rls.test.sql) has 40 pgTAP tests that log in as different users and prove that a customer can't see another customer's lay-bys, instalments or payments, nobody can see another shop's data, only the shop owner can confirm a payment, nobody can change a lay-by's price, a customer can't change its status, anonymous users read nothing, and proof files are only readable by that lay-by's customer and shop owner. CI starts a throwaway local Supabase and runs them on every PR. The end-to-end test makes (and then deletes) real data, so for now I run it by hand rather than in CI (see the known issues).
 
 ## ⚠️ Known issues
 - **The first load can be slow:** the API is on Render's free plan, so it sleeps after about 15 minutes with no visits. The first request after that can take up to a minute while it wakes up. After that it's quick.
